@@ -1,0 +1,378 @@
+import { AboutSlint, Palette, ScrollView, ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Btn, Check, Stars, Pill, Bar, Body, Label } from "widgets.slint";
+
+export struct RollRow { path: string, name: string, sub: string, current: bool }
+
+export struct Photo {
+    idx: int,
+    name: string,
+    thumb: image,
+    has-thumb: bool,
+    // Suggestion: 0 keep, 1 maybe, 2 reject.
+    verdict: int,
+    // Decision written to XMP: -1 reject, 0 none, 1-5 stars.
+    rating: int,
+    decided: bool,
+    focus: int,
+    burst-size: int,
+    burst-hidden: int,
+    best: bool,
+    reasons: string,
+}
+
+export global App {
+    in-out property <[RollRow]> rolls;
+    in-out property <string> roots-label;
+    in-out property <[Photo]> photos;
+    in-out property <int> current: 0;
+    in-out property <string> roll-name;
+    in-out property <string> roll-path;
+    in-out property <string> status;
+    in-out property <float> progress: 1.0;
+    in-out property <bool> busy: false;
+    in-out property <string> summary;
+    in-out property <bool> stack: true;
+    in-out property <bool> big: false;
+    // Loupe
+    in-out property <image> view-image;
+    in-out property <float> view-aspect: 1.5;
+    in-out property <bool> has-subject;
+    in-out property <float> sx0;
+    in-out property <float> sy0;
+    in-out property <float> sx1;
+    in-out property <float> sy1;
+    in-out property <float> tx0;
+    in-out property <float> ty0;
+    in-out property <float> tx1;
+    in-out property <float> ty1;
+    in-out property <string> detail-title;
+    in-out property <string> detail-exif;
+    in-out property <string> detail-scores;
+    in-out property <string> detail-reasons;
+    in-out property <string> detail-burst;
+    in-out property <float> detail-focus;
+    in-out property <bool> show-boxes: true;
+    in-out property <string> confirm-text;
+    in-out property <bool> confirm-open: false;
+    callback open-roll(string);
+    callback select(int);
+    callback rate(int, int);
+    callback toggle-burst(int);
+    callback set-stack(bool);
+    callback accept-suggestions();
+    callback ask-trash();
+    callback do-trash();
+    callback rescan();
+}
+
+component VerdictPill inherits Rectangle {
+    in property <int> verdict;
+    in property <bool> solid: false;
+    property <color> tone: verdict == 0 ? Theme.ok : verdict == 1 ? #b8892a : Theme.bad;
+    height: 20px;
+    width: t.preferred-width + 14px;
+    border-radius: 10px;
+    background: solid ? tone : tone.with-alpha(0.16);
+    border-width: 1px;
+    border-color: tone.with-alpha(0.7);
+    t := Text {
+        text: verdict == 0 ? "KEEP" : verdict == 1 ? "MAYBE" : "REJECT";
+        color: solid ? #fffaf0 : tone.darker(0.3);
+        font-size: 11px; font-weight: 700; letter-spacing: 0.6px;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+}
+
+component Tile inherits Rectangle {
+    in property <Photo> p;
+    in property <bool> selected;
+    callback clicked();
+    callback double-clicked();
+    callback burst-clicked();
+    // Decision colour wins over the suggestion.
+    property <color> ring: p.decided ? (p.rating < 0 ? Theme.bad : p.rating >= 3 ? Theme.ok : p.rating > 0 ? #b8892a : Theme.line)
+                                     : (p.verdict == 0 ? Theme.ok.with-alpha(0.55) : p.verdict == 1 ? #d9b35a : Theme.bad.with-alpha(0.6));
+    border-radius: 8px;
+    background: selected ? #f3e6c8 : Theme.paper;
+    border-width: selected ? 3px : 2px;
+    border-color: selected ? Theme.gold : ring;
+    // Stacked-burst look: two offset cards behind.
+    if p.burst-hidden > 0: Rectangle { x: 5px; y: -5px; width: parent.width; height: parent.height; z: -2; border-radius: 8px; background: #e6dcc6; border-width: 1px; border-color: Theme.line; }
+    if p.burst-hidden > 0: Rectangle { x: 10px; y: -10px; width: parent.width; height: parent.height; z: -3; border-radius: 8px; background: #ddd1b6; border-width: 1px; border-color: Theme.line; }
+    Rectangle {
+        x: 7px; y: 7px; width: parent.width - 14px; height: parent.height - 50px;
+        background: #e9e0cd; border-radius: 4px; clip: true;
+        if root.p.has-thumb: Image {
+            source: root.p.thumb; width: parent.width; height: parent.height; image-fit: contain;
+            opacity: (root.p.decided && root.p.rating < 0) || (!root.p.decided && root.p.verdict == 2) ? 0.45 : 1.0;
+        }
+        if !root.p.has-thumb: Text { text: "…"; color: Theme.faint; font-size: 22px; horizontal-alignment: center; vertical-alignment: center; }
+        VerdictPill { x: 5px; y: 5px; verdict: root.p.verdict; solid: !root.p.decided; }
+        if root.p.burst-size > 1: Rectangle {
+            x: parent.width - self.width - 5px; y: 5px; height: 20px; width: bt.preferred-width + 12px; border-radius: 10px;
+            background: root.p.best ? Theme.gold : #2a2825cc;
+            bt := Text { text: (root.p.best ? "★ " : "") + (root.p.burst-hidden > 0 ? "▣ " + root.p.burst-size : "burst " + root.p.burst-size); color: #fffaf0; font-size: 11px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+            TouchArea { mouse-cursor: pointer; clicked => { root.burst-clicked(); } }
+        }
+        Rectangle {
+            x: parent.width - self.width - 5px; y: parent.height - self.height - 5px; height: 18px; width: ft.preferred-width + 10px; border-radius: 4px;
+            background: #1e1c19bb;
+            ft := Text { text: "focus " + root.p.focus; color: #f1e8d6; font-size: 11px; font-family: Theme.mono; horizontal-alignment: center; vertical-alignment: center; }
+        }
+    }
+    Text { x: 9px; y: parent.height - 40px; text: root.p.name; color: Theme.ink; font-size: 13px; font-weight: 600; }
+    Stars { x: 9px; y: parent.height - 21px; rating: root.p.decided ? root.p.rating : 0; size: 13px; }
+    if !root.p.decided: Text { x: parent.width - self.width - 9px; y: parent.height - 21px; text: "suggested"; color: Theme.faint; font-size: 11px; }
+    if root.p.decided: Text { x: parent.width - self.width - 9px; y: parent.height - 21px; text: "in XMP"; color: Theme.gold-ink; font-size: 11px; font-weight: 600; }
+    TouchArea {
+        z: -1;
+        clicked => { root.clicked(); }
+        double-clicked => { root.double-clicked(); }
+    }
+}
+
+// The big view: image fitted, with the subject box (gold) and the frame's sharpest tile (dashed blue).
+component Loupe inherits Rectangle {
+    in property <bool> dark: false;
+    background: dark ? Theme.dark : #e9e0cd;
+    border-radius: dark ? 0px : 8px;
+    clip: true;
+    property <float> box-aspect: self.width / max(1px, self.height);
+    property <length> iw: App.view-aspect > box-aspect ? self.width : self.height * App.view-aspect;
+    property <length> ih: App.view-aspect > box-aspect ? self.width / App.view-aspect : self.height;
+    property <length> ix: (self.width - iw) / 2;
+    property <length> iy: (self.height - ih) / 2;
+    Image { x: ix; y: iy; width: iw; height: ih; source: App.view-image; image-fit: fill; }
+    if App.show-boxes: Rectangle {
+        x: ix + iw * App.tx0; y: iy + ih * App.ty0; width: iw * (App.tx1 - App.tx0); height: ih * (App.ty1 - App.ty0);
+        border-width: 2px; border-color: #6fa8dccc; border-radius: 2px;
+        Text { x: 4px; y: 2px; text: "sharpest area"; color: #6fa8dc; font-size: 11px; font-weight: 700; }
+    }
+    if App.show-boxes && App.has-subject: Rectangle {
+        x: ix + iw * App.sx0; y: iy + ih * App.sy0; width: iw * (App.sx1 - App.sx0); height: ih * (App.sy1 - App.sy0);
+        border-width: 2px; border-color: Theme.gold-hot; border-radius: 3px;
+        Text { x: 4px; y: -16px; text: "subject"; color: Theme.gold-hot; font-size: 11px; font-weight: 700; }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "CPL Culler" + (App.roll-name != "" ? " · " + App.roll-name : "");
+    preferred-width: 1440px;
+    preferred-height: 900px;
+    min-width: 1100px;
+    min-height: 680px;
+    background: Theme.bg;
+    default-font-family: Theme.font;
+    init => { Palette.color-scheme = ColorScheme.light; fs.focus(); }
+    property <bool> about: false;
+
+    property <length> gap: 12px;
+    property <int> cols: max(2, floor((sv.visible-width - gap) / 185px));
+    property <length> cell-w: (sv.visible-width - gap) / cols;
+    property <length> cell-h: (cell-w - gap) * 0.68 + 50px + gap;
+    function scroll-to-current() {
+        sv.content-y = max(-floor(App.current / cols) * cell-h, min(sv.content-y, sv.visible-height - (floor(App.current / cols) + 1) * cell-h));
+    }
+    function move(d: int) {
+        if (App.photos.length == 0) { return; }
+        App.current = clamp(App.current + d, 0, App.photos.length - 1);
+        scroll-to-current();
+        App.select(App.current);
+    }
+
+    fs := FocusScope {
+        key-pressed(e) => {
+            if (App.confirm-open) {
+                if (e.text == Key.Escape) { App.confirm-open = false; return accept; }
+                return reject;
+            }
+            if (App.photos.length == 0) { return reject; }
+            if (e.text == Key.RightArrow) { move(1); return accept; }
+            if (e.text == Key.LeftArrow) { move(-1); return accept; }
+            if (e.text == Key.DownArrow) { move(App.big ? 1 : cols); return accept; }
+            if (e.text == Key.UpArrow) { move(App.big ? -1 : -cols); return accept; }
+            if (e.text == " ") { App.big = !App.big; return accept; }
+            if (e.text == Key.Escape) { App.big = false; return accept; }
+            if (e.text == "p" || e.text == "P") { App.rate(App.current, 3); move(1); return accept; }
+            if (e.text == "x" || e.text == "X") { App.rate(App.current, -1); move(1); return accept; }
+            if (e.text == "u" || e.text == "U" || e.text == "0") { App.rate(App.current, 0); return accept; }
+            if (e.text == "1") { App.rate(App.current, 1); return accept; }
+            if (e.text == "2") { App.rate(App.current, 2); return accept; }
+            if (e.text == "3") { App.rate(App.current, 3); return accept; }
+            if (e.text == "4") { App.rate(App.current, 4); return accept; }
+            if (e.text == "5") { App.rate(App.current, 5); return accept; }
+            if (e.text == "b" || e.text == "B") { App.toggle-burst(App.current); return accept; }
+            if (e.text == "s" || e.text == "S") { App.stack = !App.stack; App.set-stack(App.stack); return accept; }
+            if (e.text == "o" || e.text == "O") { App.show-boxes = !App.show-boxes; return accept; }
+            return reject;
+        }
+
+        HorizontalLayout {
+            // ---- sidebar: rolls
+            Rectangle {
+                width: 250px;
+                background: Theme.side;
+                VerticalLayout {
+                    padding: 16px; spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 10px; height: 44px;
+                        Rectangle { width: 14px; height: 14px; y: 15px; border-radius: 7px; background: Theme.gold; }
+                        VerticalLayout {
+                            Text { text: "CPL Culler"; color: Theme.ink; font-size: 20px; font-weight: 700; }
+                            Text { text: "CENTER POINT LABS"; color: Theme.gold-ink; font-size: 10px; letter-spacing: 1.5px; font-weight: 600; }
+                        }
+                    }
+                    Text { text: "ROLLS · " + App.roots-label; color: Theme.soft; font-size: 11px; font-weight: 700; letter-spacing: 1px; }
+                    ListView {
+                        vertical-stretch: 1;
+                        for r in App.rolls: Rectangle {
+                            height: 46px;
+                            border-radius: 6px;
+                            background: r.current ? Theme.side-hi : ta.has-hover ? #e6dabf : transparent;
+                            Rectangle { x: 0; width: 3px; height: parent.height - 12px; y: 6px; background: r.current ? Theme.gold : transparent; }
+                            VerticalLayout {
+                                padding-left: 10px; padding-top: 5px; padding-bottom: 5px;
+                                Text { text: r.name; color: Theme.ink; font-size: 14px; font-weight: r.current ? 700 : 600; overflow: elide; }
+                                Text { text: r.sub; color: Theme.faint; font-size: 11px; overflow: elide; }
+                            }
+                            ta := TouchArea { mouse-cursor: pointer; clicked => { App.open-roll(r.path); fs.focus(); } }
+                        }
+                    }
+                    Body { text: "Local only. Technical cull: focus, exposure, bursts. Never judges taste."; font-size: 12px; }
+                    HorizontalLayout {
+                        Text {
+                            text: "About"; color: Theme.gold-ink; font-size: 12px; font-weight: 600;
+                            TouchArea { mouse-cursor: pointer; clicked => { root.about = true; } }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        Text { text: "v0.1"; color: Theme.faint; font-size: 12px; }
+                    }
+                }
+            }
+
+            // ---- main
+            VerticalLayout {
+                padding: 18px; padding-bottom: 12px; spacing: 10px;
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    spacing: 10px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        Text { text: App.roll-name == "" ? "No roll open" : "Cull · " + App.roll-name; color: Theme.ink; font-size: 24px; font-weight: 700; overflow: elide; }
+                        Text { text: App.roll-path; color: Theme.faint; font-family: Theme.mono; font-size: 11px; overflow: elide; }
+                    }
+                    Check { text: "Stack bursts (S)"; checked <=> App.stack; toggled(v) => { App.set-stack(v); fs.focus(); } y: 6px; }
+                    Btn { text: "Accept suggestions"; primary: true; enabled: !App.busy && App.photos.length > 0; clicked => { App.accept-suggestions(); fs.focus(); } }
+                    Btn { text: "Move rejects to Trash…"; enabled: !App.busy && App.photos.length > 0; clicked => { App.ask-trash(); } }
+                }
+                HorizontalLayout {
+                    spacing: 12px; height: 22px;
+                    Text { text: App.summary; color: Theme.ink; font-size: 14px; font-weight: 600; vertical-alignment: center; }
+                    Text { text: App.status; color: Theme.soft; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    if App.busy: Bar { value: App.progress; width: 180px; y: 6px; }
+                }
+                HorizontalLayout {
+                    spacing: 14px;
+                    vertical-stretch: 1;
+                    sv := ScrollView {
+                        horizontal-stretch: 1;
+                        content-width: self.visible-width;
+                        content-height: ceil(App.photos.length / cols) * cell-h + gap * 2;
+                        for p[i] in App.photos: Tile {
+                            x: gap + mod(i, cols) * cell-w;
+                            y: gap + 10px + floor(i / cols) * cell-h;
+                            width: cell-w - gap - 10px;
+                            height: cell-h - gap - 10px;
+                            p: p;
+                            selected: i == App.current;
+                            clicked => { App.current = i; App.select(i); fs.focus(); }
+                            double-clicked => { App.current = i; App.select(i); App.big = true; fs.focus(); }
+                            burst-clicked => { App.current = i; App.toggle-burst(i); fs.focus(); }
+                        }
+                    }
+                    // ---- detail / loupe
+                    Rectangle {
+                        horizontal-stretch: 0;
+                        min-width: 430px;
+                        preferred-width: 540px;
+                        background: Theme.paper; border-radius: 10px; border-width: 1px; border-color: Theme.line;
+                        VerticalLayout {
+                            padding: 12px; spacing: 8px;
+                            Loupe { vertical-stretch: 1; }
+                            HorizontalLayout {
+                                spacing: 10px; height: 24px;
+                                Text { text: App.detail-title; color: Theme.ink; font-size: 17px; font-weight: 700; vertical-alignment: center; }
+                                if App.photos.length > 0: VerdictPill { verdict: App.photos[App.current].verdict; solid: true; y: 2px; }
+                                if App.photos.length > 0: Stars { rating: App.photos[App.current].decided ? App.photos[App.current].rating : 0; size: 16px; y: 2px; }
+                                Rectangle { horizontal-stretch: 1; }
+                                Text { text: App.detail-burst; color: Theme.gold-ink; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px; height: 14px;
+                                Text { text: "focus"; color: Theme.soft; font-size: 12px; width: 40px; vertical-alignment: center; }
+                                Bar { value: App.detail-focus / 100; y: 2px; horizontal-stretch: 1; }
+                                Text { text: Math.round(App.detail-focus); color: Theme.ink; font-family: Theme.mono; font-size: 12px; width: 28px; horizontal-alignment: right; }
+                            }
+                            Text { text: App.detail-scores; color: Theme.ink; font-family: Theme.mono; font-size: 12px; wrap: word-wrap; }
+                            Text { text: App.detail-reasons; color: Theme.bad.darker(0.1); font-size: 13px; font-weight: 600; wrap: word-wrap; }
+                            Text { text: App.detail-exif; color: Theme.soft; font-size: 12px; }
+                            Text { text: "P pick (3★) · X reject · 1-5 stars · U clear · arrows · Space full view · B open/close burst · S stack · O boxes"; color: Theme.faint; font-size: 11px; wrap: word-wrap; }
+                        }
+                    }
+                }
+            }
+        }
+
+        if App.big && App.photos.length > 0: Rectangle {
+            background: Theme.dark;
+            Loupe { x: 16px; y: 16px; width: parent.width - 32px; height: parent.height - 80px; dark: true; }
+            Rectangle {
+                y: parent.height - 58px; height: 58px; background: #2a2723;
+                HorizontalLayout {
+                    padding-left: 20px; padding-right: 20px; spacing: 16px;
+                    Text { text: App.detail-title; color: Theme.dark-ink; font-size: 17px; font-weight: 700; vertical-alignment: center; }
+                    VerdictPill { verdict: App.photos[App.current].verdict; solid: true; y: (parent.height - self.height) / 2; }
+                    Stars { rating: App.photos[App.current].decided ? App.photos[App.current].rating : 0; size: 18px; on-dark: true; y: (parent.height - self.height) / 2; }
+                    Text { text: App.detail-reasons; color: #e0a090; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    Text { text: (App.current + 1) + " / " + App.photos.length + "  ·  Space / Esc to close"; color: #a89d88; font-size: 13px; vertical-alignment: center; }
+                }
+            }
+            TouchArea { double-clicked => { App.big = false; fs.focus(); } }
+        }
+    }
+
+    if App.confirm-open: Rectangle {
+        background: #2a282599;
+        TouchArea { clicked => { App.confirm-open = false; } }
+        Rectangle {
+            width: 500px; height: 230px; background: Theme.paper; border-radius: 12px; border-width: 1px; border-color: Theme.line;
+            VerticalLayout {
+                padding: 22px; spacing: 12px;
+                Text { text: "Move rejects to the Trash?"; color: Theme.ink; font-size: 20px; font-weight: 700; }
+                Body { text: App.confirm-text; }
+                Rectangle { vertical-stretch: 1; }
+                HorizontalLayout {
+                    alignment: end; spacing: 10px;
+                    Btn { text: "Cancel"; clicked => { App.confirm-open = false; fs.focus(); } }
+                    Btn { text: "Move to Trash"; primary: true; clicked => { App.confirm-open = false; App.do-trash(); fs.focus(); } }
+                }
+            }
+        }
+    }
+
+    if about: Rectangle {
+        background: #2a282599;
+        TouchArea { clicked => { root.about = false; } }
+        Rectangle {
+            width: 480px; height: 400px; background: Theme.paper; border-radius: 12px; border-width: 1px; border-color: Theme.line;
+            VerticalLayout {
+                padding: 22px; spacing: 10px;
+                Text { text: "CPL Culler v0.1"; color: Theme.ink; font-size: 22px; font-weight: 700; }
+                Body { text: "A local, technical first-pass cull beside darktable: subject-aware focus, exposure clipping and burst grouping, written to darktable XMP sidecars. Subject finder: YOLOX-Tiny (Megvii, Apache-2.0) on the CPU via tract. © 2026 nicksosa.tech LLC (Center Point Labs), MIT. Barlow and JetBrains Mono under the SIL OFL 1.1."; }
+                AboutSlint { }
+                HorizontalLayout { alignment: end; Btn { text: "Close"; clicked => { root.about = false; } } }
+            }
+        }
+    }
+}

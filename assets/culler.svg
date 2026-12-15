@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="#f4eddf" stroke="#d6c8ab" stroke-width="4"/>
+  <!-- a stacked burst of three frames: keep (green), maybe (gold), reject (red) -->
+  <rect x="70" y="44" width="140" height="100" rx="12" fill="#a8432f"/>
+  <rect x="58" y="70" width="140" height="100" rx="12" fill="#c9a45c"/>
+  <rect x="46" y="96" width="140" height="110" rx="12" fill="#2a2825"/>
+  <circle cx="116" cy="151" r="30" fill="#f4eddf"/>
+  <circle cx="116" cy="151" r="20" fill="#3f7a4c"/>
+  <path d="M104 151 l9 9 l17 -19" fill="none" stroke="#f4eddf" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=CPL Culler
+GenericName=Photo Culler
+Comment=Local technical cull of a CR3 roll (focus, exposure, bursts) into darktable XMP
+Exec=@BIN@ %f
+Icon=cpl-culler
+Terminal=false
+Categories=Graphics;Photography;
+Keywords=photo;raw;cr3;darktable;cull;focus;burst;
+StartupWMClass=culler

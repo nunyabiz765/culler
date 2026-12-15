@@ -1,0 +1,114 @@
+import { Theme } from "theme.slint";
+
+export component Btn inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary: false;
+    in property <bool> enabled: true;
+    in property <bool> small: false;
+    callback clicked();
+    min-width: lbl.preferred-width + (small ? 18px : 28px);
+    height: small ? 28px : 36px;
+    border-radius: 6px;
+    background: !enabled ? #e6ddcb : primary ? (ta.pressed ? Theme.gold-ink : ta.has-hover ? Theme.gold-hot : Theme.gold) : (ta.pressed ? Theme.side-hi : ta.has-hover ? #f1e9d8 : Theme.paper);
+    border-width: primary ? 0px : 1px;
+    border-color: Theme.line;
+    lbl := Text {
+        text: root.text;
+        color: !root.enabled ? Theme.faint : root.primary ? #fffaf0 : Theme.ink;
+        font-family: Theme.font;
+        font-size: root.small ? 13px : 15px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Check inherits Rectangle {
+    in property <string> text;
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+    min-width: box.width + 8px + t.preferred-width;
+    height: 26px;
+    box := Rectangle {
+        x: 0; width: 18px; height: 18px; y: (parent.height - self.height) / 2;
+        border-radius: 4px;
+        border-width: 1.5px;
+        border-color: root.checked ? Theme.gold : Theme.faint;
+        background: root.checked ? Theme.gold : Theme.paper;
+        Text { text: root.checked ? "✓" : ""; color: white; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+    }
+    t := Text {
+        x: box.width + 8px;
+        text: root.text; color: root.enabled ? Theme.ink : Theme.faint; font-family: Theme.font; font-size: 14px;
+        vertical-alignment: center; height: parent.height;
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.checked = !root.checked; root.toggled(root.checked); }
+    }
+}
+
+// 0-5 stars, or a red REJECT for -1.
+export component Stars inherits Rectangle {
+    in property <int> rating;
+    in property <length> size: 14px;
+    in property <bool> on-dark: false;
+    height: size + 4px;
+    min-width: t.preferred-width;
+    t := Text {
+        x: 0;
+        text: root.rating < 0 ? "✕ REJECT" : root.rating == 0 ? "☆☆☆☆☆" : (root.rating >= 1 ? "★" : "☆") + (root.rating >= 2 ? "★" : "☆") + (root.rating >= 3 ? "★" : "☆") + (root.rating >= 4 ? "★" : "☆") + (root.rating >= 5 ? "★" : "☆");
+        color: root.rating < 0 ? Theme.bad : root.rating == 0 ? (root.on-dark ? #8a8070 : Theme.faint) : (root.on-dark ? Theme.gold-hot : Theme.gold);
+        font-size: root.size;
+        font-weight: root.rating < 0 ? 700 : 400;
+        font-family: Theme.font;
+    }
+}
+
+export component Pill inherits Rectangle {
+    in property <string> text;
+    in property <color> tone: Theme.faint;
+    height: 22px;
+    width: t.preferred-width + 16px;
+    border-radius: 11px;
+    background: root.tone.with-alpha(0.14);
+    border-width: 1px;
+    border-color: root.tone.with-alpha(0.5);
+    t := Text { text: root.text; color: root.tone.darker(0.25); font-size: 12px; font-weight: 600; font-family: Theme.font; horizontal-alignment: center; vertical-alignment: center; }
+}
+
+export component Bar inherits Rectangle {
+    in property <float> value; // 0..1
+    height: 10px;
+    border-radius: 5px;
+    background: Theme.side;
+    Rectangle {
+        x: 0; height: parent.height; border-radius: 5px;
+        width: parent.width * clamp(root.value, 0, 1);
+        background: Theme.gold;
+    }
+}
+
+export component Card inherits Rectangle {
+    background: Theme.paper;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.line;
+}
+
+export component H1 inherits Text {
+    color: Theme.ink; font-family: Theme.font; font-size: 26px; font-weight: 700;
+}
+export component Body inherits Text {
+    color: Theme.soft; font-family: Theme.font; font-size: 14px; wrap: word-wrap;
+}
+export component Label inherits Text {
+    color: Theme.ink; font-family: Theme.font; font-size: 14px; font-weight: 600;
+}

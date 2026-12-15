@@ -1,0 +1,73 @@
+# Builds and tests CPL Culler on Linux (Debian 12, so the binary asks for glibc 2.35-era symbols at
+# most). On a v* tag it uploads the tarball to that tag's GitHub release, creating a draft release
+# if there isn't one yet (publish it by hand after checking). Existing assets are never replaced:
+# an upload with a name that is already there fails instead. Pushes to main and workflow_dispatch
+# run the same build and tests and keep the result as a workflow artifact only. Linux only.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    container: debian:12
+    steps:
+      - name: System packages
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends build-essential pkg-config curl ca-certificates git \
+            python3 libfontconfig1-dev libfreetype6-dev libxkbcommon-dev  libimage-exiftool-perl imagemagick \
+            xvfb xauth libx11-6 libx11-xcb1 libxcursor1 libxrandr2 libxi6 libxkbcommon-x11-0
+      - uses: actions/checkout@v7
+      - name: Rust
+        run: |
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - run: cargo test --release --locked
+      - run: cargo build --release --locked
+      - name: Smoke test (headless run on a generated roll, then the window on Xvfb)
+        run: |
+          B=target/release/culler
+          $B --version
+          T=$(mktemp -d); R=$T/lib/2026-12-14-smoke; mkdir -p $R
+          convert -size 1600x1067 plasma:fractal $R/IMG_0001.JPG
+          convert -size 1600x1067 xc:gray50 $R/IMG_0002.JPG
+          export CULLER_LIBRARY=$T/lib CULLER_CACHE=$T/cache
+          $B --score $R --no-model --json report.json
+          python3 -c "import json; r=json.load(open(\"report.json\")); assert len(r[\"frames\"]) == 2, r"
+          export SLINT_BACKEND=winit-software
+          xvfb-run -a -s "-screen 0 1280x900x24" sh -c "$B --no-model & P=\$!; sleep 10; kill -0 \$P && kill \$P"
+      - name: Highest glibc symbol the binary needs
+        run: objdump -T target/release/culler | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+      - run: tools/package-linux.sh target/release/culler dist
+      - uses: actions/upload-artifact@v7
+        with: { name: dist-linux, path: dist/*, if-no-files-found: error }
+
+  release:
+    needs: [linux]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: dist-linux, path: dist }
+      - run: ls -la dist
+      - name: Draft the release if the tag has none
+        run: gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --verify-tag --title "CPL Culler ${TAG#v}" --notes "Linux x86_64 build. Notes to follow."
+      - name: Upload (fails rather than overwrite an existing asset)
+        run: gh release upload "$TAG" dist/*
